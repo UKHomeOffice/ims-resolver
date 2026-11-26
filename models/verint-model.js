@@ -7,7 +7,7 @@ const logger = require('../lib/logger');
 
 const settings = config.verint;
 const wsdlUrl = settings.wsdl;
-const auth = `Basic:${Buffer.from(`${settings.apiUser}:${settings.apiPassword}`).toString('base64')}`;
+const auth = `Basic ${Buffer.from(`${settings.apiUser}:${settings.apiPassword}`).toString('base64')}`;
 
 const createClient = async () =>
   new Promise((resolve, reject) =>
@@ -52,6 +52,20 @@ const buildFormData = msg => {
     value: FieldValue
   }));
 
+  if (msg.AdditionalPeople?.length) {
+    fields.push({
+      name: 'otom_who_add_persons',
+      children: {
+        child: msg.AdditionalPeople.map(person => ({
+          field: person.map(({ Key, StringValue }) => ({
+            name: Key,
+            value: StringValue
+          }))
+        }))
+      }
+    });
+  }
+
   const today = new Date();
   const minutes = today.getMinutes();
   fields.push(
@@ -75,6 +89,31 @@ module.exports = {
       throw new Error('Attachment field is not configured');
     }
 
+    for (const attachment of attachments) {
+      if (
+        !attachment ||
+        typeof attachment.url !== 'string' || !attachment.url.trim() ||
+        typeof attachment.name !== 'string' || !attachment.name.trim() ||
+        (attachment.mimetype !== undefined && attachment.mimetype !== null &&
+          (typeof attachment.mimetype !== 'string' || !attachment.mimetype.trim()))
+      ) {
+        throw new Error('Attachment URL and filename are required; MIME type must be valid if supplied');
+      }
+    }
+
+    const files = [];
+    if (attachments.length) {
+      const fvToken = await fv.auth();
+      for (const attachment of attachments) {
+        const file = await fv.getFile(attachment.url, fvToken, { includeMetadata: true });
+        const mimetype = attachment.mimetype || file.mimetype;
+        if (typeof mimetype !== 'string' || !mimetype.trim()) {
+          throw new Error('Attachment MIME type is required');
+        }
+        files.push({ attachment, data: Buffer.from(file.data).toString('base64'), mimetype });
+      }
+    }
+
     const client = await createClient();
     logger.debug('Service SOAP client created');
 
@@ -89,24 +128,13 @@ module.exports = {
     }
 
     const formRef = response.ref;
-    if (attachments.length) {
-      const fvToken = await fv.auth();
-
-      for (const attachment of attachments) {
-        if (
-          typeof attachment.url !== 'string' || !attachment.url ||
-          typeof attachment.name !== 'string' || !attachment.name ||
-          typeof attachment.mimetype !== 'string' || !attachment.mimetype
-        ) {
-          throw new Error('Attachment URL, filename, and MIME type are required');
-        }
-
-        const bytes = await fv.getFile(attachment.url, fvToken);
+    if (files.length) {
+      for (const { attachment, data, mimetype } of files) {
         const attachResponse = await attachFile(client, {
           ref: formRef,
           filename: attachment.name,
-          file: Buffer.from(bytes).toString('base64'),
-          mimetype: attachment.mimetype,
+          file: data,
+          mimetype,
           field: settings.attachmentField
         });
 

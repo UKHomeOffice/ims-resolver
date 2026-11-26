@@ -19,7 +19,7 @@ module.exports = {
     endpoint: process.env.VERINT_ENDPOINT,
     apiUser: process.env.VERINT_API_USER,
     apiPassword: process.env.VERINT_API_PASSWORD,
-    formName: process.env.VERINT_FORM_NAME,
+    formName: 'allegations',
     attachmentField: process.env.VERINT_ATTACHMENT_FIELD
   },
   sendToVerint: process.env.SEND_TO_VERINT === 'true',

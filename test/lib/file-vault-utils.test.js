@@ -9,3 +9,34 @@ describe('auth', () => {
     await expect(auth()).rejects.toThrow('tokenUrlUndefined');
   });
 });
+
+describe('getFile', () => {
+  it('returns file bytes by default', async () => {
+    const axios = require('axios');
+    const { getFile } = require('../../lib/file-vault-utils');
+    const data = Buffer.from('file');
+    axios.mockResolvedValueOnce({ data, headers: { 'content-type': 'application/pdf' } });
+
+    await expect(getFile('http://file-vault/file', { bearer: 'token' })).resolves.toBe(data);
+  });
+
+  it('returns MIME metadata when requested', async () => {
+    const axios = require('axios');
+    const { getFile } = require('../../lib/file-vault-utils');
+    const data = Buffer.from('file');
+    axios.mockResolvedValueOnce({ data, headers: { 'content-type': 'application/pdf' } });
+
+    await expect(getFile('http://file-vault/file', { bearer: 'token' }, { includeMetadata: true }))
+      .resolves.toEqual({ data, mimetype: 'application/pdf' });
+  });
+
+  it('returns no MIME metadata when the header is absent', async () => {
+    const axios = require('axios');
+    const { getFile } = require('../../lib/file-vault-utils');
+    const data = Buffer.from('file');
+    axios.mockResolvedValueOnce({ data });
+
+    await expect(getFile('http://file-vault/file', { bearer: 'token' }, { includeMetadata: true }))
+      .resolves.toEqual({ data, mimetype: undefined });
+  });
+});
