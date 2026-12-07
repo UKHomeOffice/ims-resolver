@@ -72,7 +72,7 @@ steps:
   - name: unit_tests
     <<: *node_image
     commands:
-      - yarn run test
+      - yarn run test:unit
     when:
       branch: master
       event: [push, pull_request, tag]

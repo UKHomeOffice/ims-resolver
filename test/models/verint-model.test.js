@@ -11,8 +11,11 @@ jest.mock('../../config', () => ({
     endpoint: 'http://test-endpoint',
     apiUser: 'testUser',
     apiPassword: 'testPass',
-    formName: 'allegations',
-    attachmentField: 'supporting-files'
+    formName: 'allegations'
+  },
+  verintFl: {
+    wsdl: 'http://test-fl-wsdl',
+    endpoint: 'http://test-fl-endpoint'
   }
 }));
 
@@ -22,43 +25,77 @@ jest.mock('../../lib/file-vault-utils', () => ({
 }));
 
 const { soap } = require('strong-soap');
+const config = require('../../config');
 const fv = require('../../lib/file-vault-utils');
 const { createPublicAllegationsCase } = require('../../models/verint-model');
 
-const client = {
+const onlineFormsClient = {
   setEndpoint: jest.fn(),
   setSecurity: jest.fn(),
   Create: jest.fn(),
-  AttachFile: jest.fn()
+  Get: jest.fn()
+};
+
+const flClient = {
+  setEndpoint: jest.fn(),
+  setSecurity: jest.fn(),
+  addDocumentToRepository: jest.fn(),
+  createNotes: jest.fn()
 };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  soap.createClient.mockImplementation((wsdl, options, callback) => callback(null, client));
-  client.Create.mockImplementation((request, callback) => callback(null, {
+  soap.createClient.mockImplementation((wsdl, options, callback) => callback(null,
+    wsdl === 'http://test-fl-wsdl' ? flClient : onlineFormsClient
+  ));
+  onlineFormsClient.Create.mockImplementation((request, callback) => callback(null, {
     status: 'success',
     ref: 'FORM-001'
   }));
-  client.AttachFile.mockImplementation((request, callback) => callback(null, { status: 'success' }));
+  onlineFormsClient.Get.mockImplementation((request, callback) => callback(null, { caseid: 'CASE-001' }));
+  flClient.addDocumentToRepository.mockImplementation((request, callback) => callback(null, 'DOC-001'));
+  flClient.createNotes.mockImplementation((request, callback) => callback(null, 'NOTE-001'));
   fv.auth.mockResolvedValue({ bearer: 'test-token' });
-  fv.getFile.mockImplementation(async url => ({
-    data: Buffer.from(`content for ${url}`),
-    mimetype: 'application/pdf'
-  }));
+  fv.getFile.mockImplementation(async url => Buffer.from(`content for ${url}`));
 });
 
 describe('Verint submission model', () => {
+  it('rejects incomplete Online Forms settings before creating a client', async () => {
+    const originalEndpoint = config.verint.endpoint;
+    config.verint.endpoint = '';
+
+    await expect(createPublicAllegationsCase({ EformFields: [], Attachments: [] }))
+      .rejects.toThrow('Verint Online Forms service configuration is incomplete');
+
+    expect(soap.createClient).not.toHaveBeenCalled();
+    config.verint.endpoint = originalEndpoint;
+  });
+
+  it('rejects incomplete FL settings before creating a form when attachments are present', async () => {
+    const originalEndpoint = config.verintFl.endpoint;
+    config.verintFl.endpoint = '';
+
+    await expect(createPublicAllegationsCase({
+      EformFields: [],
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('Verint FL service configuration is incomplete');
+
+    expect(onlineFormsClient.Create).not.toHaveBeenCalled();
+    config.verintFl.endpoint = originalEndpoint;
+  });
+
   it('should create a populated form', async () => {
     await createPublicAllegationsCase({
       EformFields: [{ FieldName: 'rdcrimetype', FieldValue: 'Immigration Crime' }],
       Attachments: []
     });
 
-    const createRequest = client.Create.mock.calls[0][0];
+    const createRequest = onlineFormsClient.Create.mock.calls[0][0];
     expect(createRequest).toMatchObject({ name: 'allegations' });
     expect(createRequest.caseid).toBeUndefined();
-    expect(client.Create).toHaveBeenCalledTimes(1);
-    expect(client.AttachFile).not.toHaveBeenCalled();
+    expect(onlineFormsClient.Create).toHaveBeenCalledTimes(1);
+    expect(onlineFormsClient.Get).not.toHaveBeenCalled();
+    expect(flClient.addDocumentToRepository).not.toHaveBeenCalled();
     expect(fv.auth).not.toHaveBeenCalled();
 
     const fields = createRequest.data['form-data'].field;
@@ -85,7 +122,7 @@ describe('Verint submission model', () => {
       Attachments: []
     });
 
-    const fields = client.Create.mock.calls[0][0].data['form-data'].field;
+    const fields = onlineFormsClient.Create.mock.calls[0][0].data['form-data'].field;
     expect(fields).toContainEqual({
       name: 'otom_who_add_persons',
       children: {
@@ -107,12 +144,12 @@ describe('Verint submission model', () => {
     });
   });
 
-  it('should attach files to a form', async () => {
+  it('uploads files through FL and creates a note for the case', async () => {
     await createPublicAllegationsCase({
       EformFields: [],
       Attachments: [
-        { name: 'one.pdf', mimetype: 'application/pdf', url: 'https://files/one' },
-        { name: 'two.txt', mimetype: 'text/plain', url: 'https://files/two' }
+        { name: 'one.pdf', url: 'https://files/one' },
+        { name: 'two.txt', url: 'https://files/two' }
       ]
     });
 
@@ -120,32 +157,40 @@ describe('Verint submission model', () => {
       'https://files/one',
       'https://files/two'
     ]);
-    expect(client.AttachFile.mock.calls.map(([request]) => request)).toEqual([
+    expect(onlineFormsClient.Get).toHaveBeenCalledWith({ ref: 'FORM-001' }, expect.any(Function));
+    expect(onlineFormsClient.setEndpoint).toHaveBeenCalledWith('http://test-endpoint');
+    expect(flClient.setEndpoint).toHaveBeenCalledWith('http://test-fl-endpoint');
+    expect(soap.BasicAuthSecurity).toHaveBeenNthCalledWith(1, 'testUser', 'testPass');
+    expect(soap.BasicAuthSecurity).toHaveBeenNthCalledWith(2, 'testUser', 'testPass');
+    expect(flClient.addDocumentToRepository.mock.calls.map(([request]) => request)).toEqual([
       {
-        ref: 'FORM-001',
-        filename: 'one.pdf',
-        file: Buffer.from('content for https://files/one').toString('base64'),
-        mimetype: 'application/pdf',
-        field: 'supporting-files'
+        FWTDocument: {
+          Document: Buffer.from('content for https://files/one').toString('base64'),
+          DocumentType: 1,
+          DocumentName: 'one.pdf'
+        }
       },
       {
-        ref: 'FORM-001',
-        filename: 'two.txt',
-        file: Buffer.from('content for https://files/two').toString('base64'),
-        mimetype: 'text/plain',
-        field: 'supporting-files'
+        FWTDocument: {
+          Document: Buffer.from('content for https://files/two').toString('base64'),
+          DocumentType: 1,
+          DocumentName: 'two.txt'
+        }
       }
     ]);
-  });
 
-  it('uses File Vault MIME metadata for an attachment without a MIME type', async () => {
-    await createPublicAllegationsCase({
-      EformFields: [],
-      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    expect(flClient.createNotes.mock.calls[0][0].FWTNoteToParentRef).toMatchObject({
+      ParentId: 'CASE-001',
+      ParentType: 0,
+      NoteDetails: {
+        NoteAttachments: {
+          NoteAttachmentList: [
+            { AttachmentName: 'one.pdf', AttachmentIdentifier: 'DOC-001', AttachmentType: 0 },
+            { AttachmentName: 'two.txt', AttachmentIdentifier: 'DOC-001', AttachmentType: 0 }
+          ]
+        }
+      }
     });
-
-    expect(fv.getFile).toHaveBeenCalledWith('https://files/one', { bearer: 'test-token' }, { includeMetadata: true });
-    expect(client.AttachFile.mock.calls[0][0]).toMatchObject({ mimetype: 'application/pdf' });
   });
 
   it('validates every attachment before creating a form', async () => {
@@ -157,19 +202,8 @@ describe('Verint submission model', () => {
       ]
     })).rejects.toThrow('Attachment URL and filename are required');
 
-    expect(client.Create).not.toHaveBeenCalled();
+    expect(onlineFormsClient.Create).not.toHaveBeenCalled();
     expect(fv.auth).not.toHaveBeenCalled();
-  });
-
-  it('rejects missing MIME metadata before creating a form', async () => {
-    fv.getFile.mockResolvedValueOnce({ data: Buffer.from('file'), mimetype: undefined });
-
-    await expect(createPublicAllegationsCase({
-      EformFields: [],
-      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
-    })).rejects.toThrow('Attachment MIME type is required');
-
-    expect(client.Create).not.toHaveBeenCalled();
   });
 
   it('rejects File Vault failures before creating a form', async () => {
@@ -180,45 +214,104 @@ describe('Verint submission model', () => {
       Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
     })).rejects.toThrow('File Vault error');
 
-    expect(client.Create).not.toHaveBeenCalled();
+    expect(onlineFormsClient.Create).not.toHaveBeenCalled();
+  });
+
+  it('rejects File Vault authentication failures before creating a form', async () => {
+    fv.auth.mockRejectedValueOnce(new Error('Authentication error'));
+
+    await expect(createPublicAllegationsCase({
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('Authentication error');
+
+    expect(fv.getFile).not.toHaveBeenCalled();
+    expect(soap.createClient).not.toHaveBeenCalled();
   });
 
   it('rejects missing file contents before creating a form', async () => {
-    fv.getFile.mockResolvedValueOnce({ mimetype: 'application/pdf' });
+    fv.getFile.mockResolvedValueOnce(undefined);
 
     await expect(createPublicAllegationsCase({
       EformFields: [],
       Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
     })).rejects.toThrow();
 
-    expect(client.Create).not.toHaveBeenCalled();
+    expect(onlineFormsClient.Create).not.toHaveBeenCalled();
   });
 
-  it('rejects unsuccessful Create responses', async () => {
-    client.Create.mockImplementationOnce((request, callback) => callback(null, {
-      status: 'failure',
-      ref: null
-    }));
+  it.each([
+    [{ status: 'failure', ref: null }],
+    [{ status: 'success' }],
+    [undefined]
+  ])('rejects unsuccessful Create responses: %s', async response => {
+    onlineFormsClient.Create.mockImplementationOnce((request, callback) => callback(null, response));
 
     await expect(createPublicAllegationsCase({ EformFields: [], Attachments: [] }))
       .rejects.toThrow('Failed to create Verint form');
   });
 
-  it('rejects AttachFile errors', async () => {
-    client.AttachFile.mockImplementationOnce((request, callback) => callback(new Error('Attach file error')));
+  it('propagates Online Forms client and Create errors', async () => {
+    soap.createClient.mockImplementationOnce((wsdl, options, callback) => callback(new Error('client failed')));
+    await expect(createPublicAllegationsCase({})).rejects.toThrow('client failed');
 
-    await expect(createPublicAllegationsCase({
-      EformFields: [],
-      Attachments: [{ name: 'one.pdf', mimetype: 'application/pdf', url: 'https://files/one' }]
-    })).rejects.toThrow('Attach file error');
+    onlineFormsClient.Create.mockImplementationOnce((request, callback) => callback(new Error('create failed')));
+    await expect(createPublicAllegationsCase({})).rejects.toThrow('create failed');
+    expect(onlineFormsClient.Get).not.toHaveBeenCalled();
   });
 
-  it('rejects unsuccessful AttachFile responses', async () => {
-    client.AttachFile.mockImplementationOnce((request, callback) => callback(null, { status: 'failure' }));
+  it('rejects Get failures before uploading documents', async () => {
+    onlineFormsClient.Get.mockImplementationOnce((request, callback) => callback(new Error('Get failed')));
 
     await expect(createPublicAllegationsCase({
       EformFields: [],
-      Attachments: [{ name: 'one.pdf', mimetype: 'application/pdf', url: 'https://files/one' }]
-    })).rejects.toThrow('Failed to attach file to form');
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('Get failed');
+
+    expect(flClient.addDocumentToRepository).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, {}, { caseid: '' }, { caseid: 42 }])('rejects invalid case ID: %s', async response => {
+    onlineFormsClient.Get.mockImplementationOnce((request, callback) => callback(null, response));
+
+    await expect(createPublicAllegationsCase({
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('Failed to retrieve case ID for Verint form');
+
+    expect(flClient.addDocumentToRepository).not.toHaveBeenCalled();
+  });
+
+  it('propagates FL client creation failures', async () => {
+    soap.createClient.mockImplementation((wsdl, options, callback) => {
+      callback(wsdl === 'http://test-fl-wsdl' ? new Error('FL unavailable') : null, onlineFormsClient);
+    });
+
+    await expect(createPublicAllegationsCase({
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('FL unavailable');
+    expect(flClient.addDocumentToRepository).not.toHaveBeenCalled();
+  });
+
+  it('stops uploading and does not create a note when a document upload fails', async () => {
+    flClient.addDocumentToRepository.mockImplementationOnce((request, callback) => {
+      callback(new Error('upload failed'));
+    });
+
+    await expect(createPublicAllegationsCase({
+      Attachments: [
+        { name: 'one.pdf', url: 'https://files/one' },
+        { name: 'two.pdf', url: 'https://files/two' }
+      ]
+    })).rejects.toThrow('upload failed');
+    expect(flClient.addDocumentToRepository).toHaveBeenCalledTimes(1);
+    expect(flClient.createNotes).not.toHaveBeenCalled();
+  });
+
+  it('rejects note creation failures', async () => {
+    flClient.createNotes.mockImplementationOnce((request, callback) => callback(new Error('Create note failed')));
+
+    await expect(createPublicAllegationsCase({
+      EformFields: [],
+      Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+    })).rejects.toThrow('Create note failed');
   });
 });

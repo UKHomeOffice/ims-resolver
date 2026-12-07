@@ -17,7 +17,7 @@ The existing EBSA-hosted integration creates a case, adds and populates read-onl
 
 ### Verint Cloud integration
 
-The Verint Cloud integration creates one populated form from the message's `EformFields`, adds receipt date and time fields, and attaches any File Vault documents to the form.
+The Verint Cloud integration creates one populated `allegations` form from `EformFields`, maps additional people into `otom_who_add_persons`, and stores File Vault documents in the FL repository with case notes linking them to the case.
 
 ## Prerequisites
 
@@ -35,12 +35,21 @@ yarn start
 # Development (with dotenv)
 yarn run start:dev
 
-# Tests
-yarn test
+# Unit tests
+yarn test:unit
+
+# Integration tests (requires Docker)
+yarn test:integration
 
 # Linting
 yarn run test:lint
 ```
+
+### Verint integration tests
+
+The integration tests exercise the resolver from SQS receipt through Verint submission. Testcontainers starts MiniStack automatically, creates isolated queues, and stops the container after the suite. Docker must be running; the first run may need to download the container image. No AWS or Verint credentials are required.
+
+The suite tests message acknowledgement and redelivery using MiniStack, the real SQS SDK and consumer, and the File Vault HTTP client. Keycloak and File Vault are simulated by a local HTTP server. Verint SOAP requests use real SOAP clients against local stubs and reduced WSDL fixtures, so the suite checks request serialization against those fixtures but does not validate the vendor WSDLs, actual AWS behavior, or Verint services. Failures after form creation can leave partial results in Verint, so a retry may create duplicates.
 
 ## Git Tags and Release Workflow
 

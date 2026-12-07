@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions
+  name="VerintFLTestService"
+  targetNamespace="http://www.lagan.com/wsdl/FLService"
+  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:fls="http://www.lagan.com/wsdl/FLService"
+  xmlns:flt="http://www.lagan.com/wsdl/FLTypes">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://www.lagan.com/wsdl/FLTypes" elementFormDefault="qualified">
+      <xsd:element name="FWTDocument">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="Document" type="xsd:base64Binary" />
+            <xsd:element name="DocumentType" type="xsd:int" />
+            <xsd:element name="DocumentName" type="xsd:string" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="FWTDocumentRef" type="xsd:string" />
+      <xsd:complexType name="FWTNoteAttachment">
+        <xsd:sequence>
+          <xsd:element name="AttachmentName" type="xsd:string" />
+          <xsd:element name="AttachmentIdentifier" type="xsd:string" />
+          <xsd:element name="AttachmentType" type="xsd:int" />
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:element name="FWTNoteToParentRef">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="ParentId" type="xsd:string" />
+            <xsd:element name="ParentType" type="xsd:int" />
+            <xsd:element name="NoteDetails">
+              <xsd:complexType>
+                <xsd:sequence>
+                  <xsd:element name="Text" type="xsd:string" />
+                  <xsd:element name="NoteLabels">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="NoteLabel" type="xsd:string" />
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                  <xsd:element name="NoteAttachments">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="NoteAttachmentList" type="flt:FWTNoteAttachment" minOccurs="0" maxOccurs="unbounded" />
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                </xsd:sequence>
+              </xsd:complexType>
+            </xsd:element>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="FWTNoteToParentRefResponse" type="xsd:string" />
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="addDocumentToRepositoryRequest">
+    <wsdl:part name="RepositoryDocumentAdd" element="flt:FWTDocument" />
+  </wsdl:message>
+  <wsdl:message name="addDocumentToRepositoryResponse">
+    <wsdl:part name="RepositoryDocumentAddRef" element="flt:FWTDocumentRef" />
+  </wsdl:message>
+  <wsdl:message name="createNotesRequest">
+    <wsdl:part name="NotesCreate" element="flt:FWTNoteToParentRef" />
+  </wsdl:message>
+  <wsdl:message name="createNotesResponse">
+    <wsdl:part name="CreateNotesStatus" element="flt:FWTNoteToParentRefResponse" />
+  </wsdl:message>
+  <wsdl:portType name="FLWebInterface">
+    <wsdl:operation name="addDocumentToRepository">
+      <wsdl:input message="fls:addDocumentToRepositoryRequest" />
+      <wsdl:output message="fls:addDocumentToRepositoryResponse" />
+    </wsdl:operation>
+    <wsdl:operation name="createNotes">
+      <wsdl:input message="fls:createNotesRequest" />
+      <wsdl:output message="fls:createNotesResponse" />
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="FLWebBinding" type="fls:FLWebInterface">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http" />
+    <wsdl:operation name="addDocumentToRepository">
+      <soap:operation soapAction="http://www.lagan.com/wsdl/FLService" />
+      <wsdl:input><soap:body use="literal" /></wsdl:input>
+      <wsdl:output><soap:body use="literal" /></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="createNotes">
+      <soap:operation soapAction="http://www.lagan.com/wsdl/FLService" />
+      <wsdl:input><soap:body use="literal" /></wsdl:input>
+      <wsdl:output><soap:body use="literal" /></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="VerintFLTestService">
+    <wsdl:port name="FL" binding="fls:FLWebBinding">
+      <soap:address location="http://127.0.0.1:1/fl" />
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>
