@@ -21,7 +21,7 @@ The Verint Cloud integration creates one populated `allegations` form from `Efor
 
 ## Prerequisites
 
-- Node.js >=24.23.0 <26.0.0
+- Node.js >=24.14.0 <25.0.0
 - AWS SQS queue configured
 - IMS API endpoint (SOAP)
 - Keycloak authentication (for file vault access)
@@ -49,7 +49,7 @@ yarn run test:lint
 
 The integration tests exercise the resolver from SQS receipt through Verint submission. Testcontainers starts MiniStack automatically, creates isolated queues, and stops the container after the suite. Docker must be running; the first run may need to download the container image. No AWS or Verint credentials are required.
 
-The suite tests message acknowledgement and redelivery using MiniStack, the real SQS SDK and consumer, and the File Vault HTTP client. Keycloak and File Vault are simulated by a local HTTP server. Verint SOAP requests use real SOAP clients against local stubs and reduced WSDL fixtures, so the suite checks request serialization against those fixtures but does not validate the vendor WSDLs, actual AWS behavior, or Verint services.
+The suite covers submissions with attachments, submissions without attachments, and preventing form creation when a File Vault download fails. It uses MiniStack, the real SQS SDK and consumer, and the File Vault HTTP client, and checks acknowledgement of a successful submission. Keycloak and File Vault are simulated by a local HTTP server. Verint SOAP requests use real SOAP clients against local stubs and reduced WSDL fixtures, so the suite checks request serialization against those fixtures but does not validate the vendor WSDLs, actual AWS behavior, or Verint services. Failures after form creation can leave partial results in Verint, so a retry may create duplicates.
 
 ## Git Tags and Release Workflow
 

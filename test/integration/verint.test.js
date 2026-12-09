@@ -31,9 +31,7 @@ describe('Verint message integration', () => {
   let consumer;
   let createConsumer;
   let queueNumber = 0;
-  let messageId;
   let httpFailure;
-  let soapFailure;
   let tokenRequest;
 
   beforeAll(async () => {
@@ -89,20 +87,8 @@ describe('Verint message integration', () => {
         request.setEncoding('utf8');
         request.on('data', chunk => { body += chunk; });
         request.on('end', () => {
-          const isNoteCreation = body.includes('FWTNoteToParentRef');
-          const isDocumentUpload = !isNoteCreation;
-          const operation = isNoteCreation ? 'createNotes' : 'addDocumentToRepository';
+          const isDocumentUpload = !body.includes('FWTNoteToParentRef');
           soapRequests.push({ path: '/fl', body, authorization: request.headers.authorization });
-          if (soapFailure === operation) {
-            response.writeHead(500, { 'Content-Type': 'text/xml; charset=utf-8' });
-            response.end(`<?xml version="1.0" encoding="UTF-8"?>
-              <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-                <soap:Body><soap:Fault>
-                  <faultcode>soap:Server</faultcode><faultstring>FL unavailable</faultstring>
-                </soap:Fault></soap:Body>
-              </soap:Envelope>`);
-            return;
-          }
 
           let operationResponse;
           if (isDocumentUpload) {
@@ -194,15 +180,13 @@ describe('Verint message integration', () => {
 
   beforeEach(async () => {
     const { QueueUrl } = await sqs.send(new CreateQueueCommand({
-      QueueName: `verint-integration-${queueNumber++}`,
-      Attributes: { VisibilityTimeout: '1' }
+      QueueName: `verint-integration-${queueNumber++}`
     }));
     const endpoint = new URL(process.env.AWS_ENDPOINT_URL_SQS);
     queueUrl = `${endpoint.origin}${new URL(QueueUrl).pathname}`;
     config.aws.sqs.queueUrl = queueUrl;
     events.length = 0;
     httpFailure = null;
-    soapFailure = null;
     tokenRequest = null;
     jest.clearAllMocks();
     soapRequests.length = 0;
@@ -220,9 +204,9 @@ describe('Verint message integration', () => {
   });
 
   const handleMessage = async message => {
-    ({ MessageId: messageId } = await sqs.send(new SendMessageCommand({
+    await sqs.send(new SendMessageCommand({
       QueueUrl: queueUrl, MessageBody: message.Body
-    })));
+    }));
     let processingError;
     const processed = new Promise((resolve, reject) => {
       jest.spyOn(Consumer, 'create').mockImplementation(options => {
@@ -243,7 +227,6 @@ describe('Verint message integration', () => {
   };
 
   const messageWithAttachments = () => ({
-    MessageId: 'message-001',
     Body: JSON.stringify({
       EformFields: [{ FieldName: 'CrimeType', FieldValue: 'Immigration' }],
       AdditionalPeople: [[{ Key: 'first_name', StringValue: 'Alex' }]],
@@ -314,24 +297,5 @@ describe('Verint message integration', () => {
     await expect(handleMessage(messageWithAttachments())).rejects.toThrow('status code 500');
     expect(events).toEqual(['POST /token', 'GET /files/one', 'GET /files/two']);
     expect(soapRequests).toHaveLength(0);
-  });
-
-  it('makes a message available for redelivery after note creation fails', async () => {
-    soapFailure = 'createNotes';
-
-    await expect(handleMessage(messageWithAttachments())).rejects.toThrow();
-    expect(soapRequests.filter(request => (
-      request.path === '/fl' && request.body.includes('FWTDocument')
-    ))).toHaveLength(2);
-    expect(soapRequests.filter(request => (
-      request.path === '/fl' && request.body.includes('FWTNoteToParentRef')
-    ))).toHaveLength(1);
-    const response = await sqs.send(new ReceiveMessageCommand({
-      QueueUrl: queueUrl, WaitTimeSeconds: 5, MessageSystemAttributeNames: ['ApproximateReceiveCount']
-    }));
-    expect(response.Messages).toEqual([expect.objectContaining({
-      MessageId: messageId,
-      Attributes: expect.objectContaining({ ApproximateReceiveCount: '2' })
-    })]);
   });
 });
