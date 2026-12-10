@@ -6,10 +6,12 @@ type: kubernetes
 environment:
   IMAGE_URL: quay.io/ukhomeofficedigital
   IMAGE_REPO: ims-resolver
+
+node_image_name: &node_image_name quay.io/ukhomeofficedigital/hof-nodejs:24.23.0_2-alpine@sha256:5f64eae9c77a3b2ec4ba92efc7706de9ef0da090bdccb138b347a3a0c78641f4
   
 node_image: &node_image
   pull: if-not-exists
-  image: quay.io/ukhomeofficedigital/hof-nodejs:24.23.0_1-alpine@sha256:64faaac7c1a06035f39330835ffce0f20abf222ccb51d66db779f776ee1489db
+  image: *node_image_name
 
 trigger:
   branch:
@@ -17,7 +19,7 @@ trigger:
 
 github_app_token_step: &github_app_token_step
   pull: if-not-exists
-  image: alpine:3.21
+  image: *node_image_name
   volumes:
     - name: dockersock
       path: /root/.dockersock
@@ -76,10 +78,10 @@ steps:
         cpu: 1000
         memory: 1024Mi
     environment:
-      IMAGE_NAME: quay.io/ukhomeofficedigital/hof-nodejs:24.23.0_1-alpine@sha256:64faaac7c1a06035f39330835ffce0f20abf222ccb51d66db779f776ee1489db
+      IMAGE_NAME: *node_image_name
       SERVICE_URL: https://acp-trivy-helm.acp-trivy.svc.cluster.local:443
       SEVERITY: MEDIUM,HIGH,CRITICAL  --dependency-tree
-      FAIL_ON_DETECTION: false
+      FAIL_ON_DETECTION: true
       IGNORE_UNFIXED: false
       ALLOW_CVE_LIST_FILE: hof-services-config/infrastructure/trivy/.trivyignore.yaml
     volumes:
@@ -87,6 +89,8 @@ steps:
         path: /root/.dockersock
     when:
       event: [push, pull_request, tag]
+    depends_on:
+      - clone_repos
 
   - name: setup
     <<: *node_image
@@ -103,6 +107,8 @@ steps:
     when:
       branch: master
       event: [push, pull_request, tag]
+    depends_on:
+      - setup
   
   - name: unit_tests
     <<: *node_image
@@ -111,6 +117,8 @@ steps:
     when:
       branch: master
       event: [push, pull_request, tag]
+    depends_on:
+      - setup
 
   - name: build_image
     image: 340268328991.dkr.ecr.eu-west-2.amazonaws.com/acp/dind
@@ -123,6 +131,9 @@ steps:
     when:
       branch: master
       event: [push, pull_request, tag]
+    depends_on:
+      - linting
+      - unit_tests
 
   # Trivy Security Scannner for scanning nodejs packages in Yarn
   - name: scan_node_packages
@@ -135,7 +146,7 @@ steps:
     environment:
       IMAGE_NAME: $${IMAGE_URL}/$${IMAGE_REPO}:$${DRONE_COMMIT_SHA}
       SEVERITY: MEDIUM,HIGH,CRITICAL  --dependency-tree
-      FAIL_ON_DETECTION: false
+      FAIL_ON_DETECTION: true
       IGNORE_UNFIXED: false
       ALLOW_CVE_LIST_FILE: hof-services-config/infrastructure/trivy/.trivyignore.yaml
     commands:
@@ -146,6 +157,9 @@ steps:
         path: /var/run 
     when:
       event: [push, pull_request, tag]
+    depends_on:
+      - build_image
+      - clone_repos
 
   - name: image_to_quay
     pull: if-not-exists
@@ -160,6 +174,8 @@ steps:
     when:
       branch: master
       event: [push, pull_request]
+    depends_on:
+      - scan_node_packages
 
 # Automatically push Docker image to Quay when a Git tag is created on the master branch, Users should reference the image using the format: image_repo_url:tag@digestsha for immutability and traceability.
   - name: push_tag_to_quay
@@ -175,6 +191,8 @@ steps:
     when:
       branch: master
       event: [tag]
+    depends_on:
+      - scan_node_packages
 
   # CRON job steps that runs security scans using Trivy
   - name: cron_generate_github_app_token_for_clone
@@ -216,7 +234,7 @@ steps:
     image: 340268328991.dkr.ecr.eu-west-2.amazonaws.com/acp/trivy/client:latest
     pull: always
     environment:
-        IMAGE_NAME: quay.io/ukhomeofficedigital/hof-nodejs:24.23.0_1-alpine@sha256:64faaac7c1a06035f39330835ffce0f20abf222ccb51d66db779f776ee1489db
+        IMAGE_NAME: *node_image_name
         SEVERITY: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --dependency-tree
         FAIL_ON_DETECTION: true
         IGNORE_UNFIXED: false
@@ -224,6 +242,8 @@ steps:
     when:
       cron: security_scans
       event: cron
+    depends_on:
+      - cron_clone_repos
 
   - name: cron_trivy_scan_node_packages
     image: 340268328991.dkr.ecr.eu-west-2.amazonaws.com/acp/trivy/client:latest
@@ -244,6 +264,9 @@ steps:
       cron: security_scans
       event: cron
       status: [success, failure]
+    depends_on:
+      - cron_build_image
+      - cron_clone_repos
 
 
   # Slack notification upon a CRON job fail
@@ -266,6 +289,9 @@ steps:
       cron: security_scans
       event: cron
       status: [ failure ]
+    depends_on:
+      - cron_trivy_scan_image_os
+      - cron_trivy_scan_node_packages
 
 services:
   - name: docker
