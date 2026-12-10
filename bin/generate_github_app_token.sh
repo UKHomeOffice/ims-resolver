@@ -34,6 +34,44 @@ PAYLOAD_B64=$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "${ISSUED_AT}" "${EXP}" "$
 UNSIGNED_TOKEN="${HEADER_B64}.${PAYLOAD_B64}"
 SIGNATURE_B64=$(printf "%s" "${UNSIGNED_TOKEN}" | openssl dgst -binary -sha256 -sign /tmp/github_app_private_key.pem | b64url)
 JWT="${UNSIGNED_TOKEN}.${SIGNATURE_B64}"
+
+printf 'JWT diagnostics: openssl=%s runner_epoch=%s ' "$(openssl version)" "${NOW}" >&2
+JWT="${JWT}" EXPECTED_APP_ID="${APP_ID}" KEY_FILE=/tmp/github_app_private_key.pem node <<'NODE'
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+
+const parts = process.env.JWT.split('.');
+const result = { parts: parts.length };
+
+try {
+  if (parts.length !== 3) throw new Error('invalid JWT shape');
+  const [headerPart, payloadPart, signaturePart] = parts;
+  const header = JSON.parse(Buffer.from(headerPart, 'base64url'));
+  const claims = JSON.parse(Buffer.from(payloadPart, 'base64url'));
+  const privateKey = crypto.createPrivateKey(fs.readFileSync(process.env.KEY_FILE));
+  const publicKey = crypto.createPublicKey(privateKey);
+  const now = Math.floor(Date.now() / 1000);
+
+  result.algorithm = header.alg;
+  result.issuer = claims.iss;
+  result.timesValid = Number.isInteger(claims.iat) && Number.isInteger(claims.exp) &&
+    claims.iat <= now && claims.exp > now && claims.exp - claims.iat <= 600;
+  result.signatureValid = crypto.verify(
+    'RSA-SHA256',
+    Buffer.from(`${headerPart}.${payloadPart}`),
+    publicKey,
+    Buffer.from(signaturePart, 'base64url')
+  );
+  result.publicKeySha256 = crypto.createHash('sha256')
+    .update(publicKey.export({ format: 'der', type: 'spki' }))
+    .digest('hex');
+} catch {
+  result.parseAndKeyCheck = false;
+}
+
+console.log(JSON.stringify(result));
+NODE
+
 TOKEN_RESPONSE=$(curl -sS -X POST \
   --connect-timeout 10 \
   --max-time 30 \
