@@ -31,3 +31,4 @@ export GIT_TERMINAL_PROMPT=0
 
 git -c credential.helper= clone \
   https://x-access-token@github.com/UKHomeOfficeForms/hof-services-config.git
+  
