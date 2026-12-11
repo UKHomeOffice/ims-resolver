@@ -193,6 +193,20 @@ describe('Verint submission model', () => {
     });
   });
 
+  it.each([undefined, null, '', '   ', 42])(
+    'rejects invalid FL document references: %p',
+    async identifier => {
+      flClient.addDocumentToRepository.mockImplementationOnce((request, callback) => callback(null, identifier));
+
+      await expect(createPublicAllegationsCase({
+        Attachments: [{ name: 'one.pdf', url: 'https://files/one' }]
+      })).rejects.toThrow('Failed to retrieve Verint document reference');
+
+      expect(flClient.addDocumentToRepository).toHaveBeenCalledTimes(1);
+      expect(flClient.createNotes).not.toHaveBeenCalled();
+    }
+  );
+
   it('validates every attachment before creating a form', async () => {
     await expect(createPublicAllegationsCase({
       EformFields: [],

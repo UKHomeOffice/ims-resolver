@@ -191,6 +191,9 @@ module.exports = {
       const attachmentRefs = [];
       for (const { name, document } of files) {
         const identifier = await addDocumentToRepository(flClient, document);
+        if (typeof identifier !== 'string' || !identifier.trim()) {
+          throw new Error('Failed to retrieve Verint document reference');
+        }
         attachmentRefs.push({ name, identifier });
       }
 

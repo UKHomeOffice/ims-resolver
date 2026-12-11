@@ -47,9 +47,9 @@ yarn run test:lint
 
 ### Verint integration tests
 
-The integration tests exercise the resolver from SQS receipt through Verint submission. Testcontainers starts MiniStack automatically, creates isolated queues, and stops the container after the suite. Docker must be running; the first run may need to download the container image. No AWS or Verint credentials are required.
+Testcontainers starts MiniStack automatically, creates isolated queues for the tests, and stops it when the suite finishes. Docker is required, and the first run may download the MiniStack image. No AWS or Verint credentials are needed.
 
-The suite covers submissions with attachments, submissions without attachments, and preventing form creation when a File Vault download fails. It uses MiniStack, the real SQS SDK and consumer, and the File Vault HTTP client, and checks acknowledgement of a successful submission. Keycloak and File Vault are simulated by a local HTTP server. Verint SOAP requests use real SOAP clients against local stubs and reduced WSDL fixtures, so the suite checks request serialization against those fixtures but does not validate the vendor WSDLs, actual AWS behavior, or Verint services. Failures after form creation can leave partial results in Verint, so a retry may create duplicates.
+The tests cover submissions with and without attachments, a File Vault download failure before form creation, and acknowledgement of a successful submission. They use the real SQS SDK, consumer, File Vault HTTP client, and SOAP clients against local Keycloak, File Vault, and Verint stubs. Reduced local WSDL fixtures exercise SOAP serialization but do not validate vendor WSDLs or live AWS and Verint services.
 
 ## Git Tags and Release Workflow
 
