@@ -28,4 +28,8 @@ describe('imsResolver.handleMessage', () => {
 
     await expect(handleMessage(message)).rejects.toThrow('IMS error');
   });
+
+  it('rejects malformed message JSON', async () => {
+    await expect(handleMessage({ Body: '{invalid' })).rejects.toThrow(SyntaxError);
+  });
 });

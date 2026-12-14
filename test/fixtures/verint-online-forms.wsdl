@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions
+  name="VerintOnlineFormsTestService"
+  targetNamespace="http://kana.com/dforms"
+  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:tns="http://kana.com/dforms">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://kana.com/dforms" elementFormDefault="qualified">
+      <xsd:complexType name="Field">
+        <xsd:sequence>
+          <xsd:element name="name" type="xsd:string" />
+          <xsd:choice minOccurs="1" maxOccurs="1">
+            <xsd:element name="value" type="xsd:string" />
+            <xsd:element name="children" type="tns:Children" />
+          </xsd:choice>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="Child">
+        <xsd:sequence>
+          <xsd:element name="field" type="tns:Field" minOccurs="0" maxOccurs="unbounded" />
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="Children">
+        <xsd:sequence>
+          <xsd:element name="child" type="tns:Child" minOccurs="0" maxOccurs="unbounded" />
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="FormData">
+        <xsd:sequence>
+          <xsd:element name="field" type="tns:Field" minOccurs="0" maxOccurs="unbounded" />
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="Data">
+        <xsd:sequence>
+          <xsd:element name="form-data" type="tns:FormData" minOccurs="0" />
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:element name="CreateRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="name" type="xsd:string" />
+            <xsd:element name="data" type="tns:Data" minOccurs="0" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="CreateResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="status" type="xsd:string" />
+            <xsd:element name="ref" type="xsd:string" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="GetRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="ref" type="xsd:string" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="GetResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="caseid" type="xsd:string" minOccurs="0" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="CreateInput">
+    <wsdl:part name="parameters" element="tns:CreateRequest" />
+  </wsdl:message>
+  <wsdl:message name="CreateOutput">
+    <wsdl:part name="parameters" element="tns:CreateResponse" />
+  </wsdl:message>
+  <wsdl:message name="GetInput">
+    <wsdl:part name="parameters" element="tns:GetRequest" />
+  </wsdl:message>
+  <wsdl:message name="GetOutput">
+    <wsdl:part name="parameters" element="tns:GetResponse" />
+  </wsdl:message>
+  <wsdl:portType name="VerintOnlineFormsPortType">
+    <wsdl:operation name="Create">
+      <wsdl:input message="tns:CreateInput" />
+      <wsdl:output message="tns:CreateOutput" />
+    </wsdl:operation>
+    <wsdl:operation name="Get">
+      <wsdl:input message="tns:GetInput" />
+      <wsdl:output message="tns:GetOutput" />
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="VerintOnlineFormsBinding" type="tns:VerintOnlineFormsPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http" />
+    <wsdl:operation name="Create">
+      <soap:operation soapAction="http://kana.com/dforms/Create" />
+      <wsdl:input><soap:body use="literal" /></wsdl:input>
+      <wsdl:output><soap:body use="literal" /></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="Get">
+      <soap:operation soapAction="http://kana.com/dforms/Get" />
+      <wsdl:input><soap:body use="literal" /></wsdl:input>
+      <wsdl:output><soap:body use="literal" /></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="VerintOnlineFormsService">
+    <wsdl:port name="VerintOnlineFormsPort" binding="tns:VerintOnlineFormsBinding">
+      <soap:address location="http://127.0.0.1:1/soap" />
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>
